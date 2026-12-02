@@ -141,7 +141,15 @@ public class AlertService {
 
     /**
      * Creates a breakout buy alert for the given stock.
-     * Entry is the consolidation high (breakout level), stop is the consolidation low.
+     * Entry is the consolidation high (breakout level). Stop is the low of the
+     * signal day, i.e. the latest daily bar.
+     * <p>
+     * Deviation: Kullamägi puts the stop at the low of the entry day, and the
+     * methodology document at the consolidation low. The entry day's low before
+     * the breakout cannot be known from daily bars, and the consolidation low is
+     * usually wider than the ADR. The signal day's low is the closest daily
+     * approximation of "lows of the day", and the backtest uses the same rule.
+     * <p>
      * Rejects the trade if the entry-to-stop distance exceeds the stock's ADR
      * (per the methodology's ADR validation rule).
      *
