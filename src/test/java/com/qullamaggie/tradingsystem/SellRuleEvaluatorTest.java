@@ -84,7 +84,8 @@ class SellRuleEvaluatorTest {
         assertFalse(evaluator.shouldMoveStopToBreakeven(position, transactions));
     }
 
-    // --- shouldTrim (nya tester) ---
+    // --- shouldTrim ---
+    // Rule: trim when R >= 2, or when held 3-5 trading days AND in profit
 
     @Test
     void alreadyTrimmed_returnsFalse_regardlessOfRAndDays() {
@@ -92,65 +93,54 @@ class SellRuleEvaluatorTest {
                 transaction(TransactionType.BUY, 200, BigDecimal.valueOf(305), LocalDateTime.of(2026, 1, 5, 9, 31)),
                 transaction(TransactionType.SELL, 100, BigDecimal.valueOf(320), LocalDateTime.of(2026, 1, 8, 15, 0))
         );
-        // R=5 och 10 dagar hade annars gett true på båda delvillkoren
-        PositionSummary summary = summaryWithR(BigDecimal.valueOf(5));
-        LocalDate asOfDate = ENTRY_DATE.plusDays(10);
-
-        assertFalse(evaluator.shouldTrim(position, transactions, summary, asOfDate));
+        // R=5 and 4 days would otherwise satisfy both rules
+        assertFalse(evaluator.shouldTrim(position, transactions, summaryWithR(BigDecimal.valueOf(5)), 4));
     }
 
     @Test
-    void rReached_andWithinDayWindow_returnsTrue() {
-        List<Transaction> transactions = List.of();
-        PositionSummary summary = summaryWithR(BigDecimal.valueOf(2));
-        LocalDate asOfDate = ENTRY_DATE.plusDays(4);
-
-        assertTrue(evaluator.shouldTrim(position, transactions, summary, asOfDate));
+    void rReached_onFirstDay_returnsTrue_becauseRAloneSuffices() {
+        assertTrue(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(2)), 1));
     }
 
     @Test
-    void rReached_butOutsideDayWindow_returnsTrue_becauseROnSufficies() {
-        List<Transaction> transactions = List.of();
-        PositionSummary summary = summaryWithR(BigDecimal.valueOf(2));
-        LocalDate asOfDate = ENTRY_DATE.plusDays(1); // för tidigt för dagfönstret
-
-        assertTrue(evaluator.shouldTrim(position, transactions, summary, asOfDate));
+    void rReached_afterDayWindow_returnsTrue() {
+        assertTrue(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(2.5)), 8));
     }
 
     @Test
-    void rNotReached_butWithinDayWindow_returnsTrue_becauseDaysAloneSuffice() {
-        List<Transaction> transactions = List.of();
-        PositionSummary summary = summaryWithR(BigDecimal.ZERO);
-        LocalDate asOfDate = ENTRY_DATE.plusDays(4);
-
-        assertTrue(evaluator.shouldTrim(position, transactions, summary, asOfDate));
+    void inProfit_withinDayWindow_returnsTrue() {
+        assertTrue(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(0.5)), 4));
     }
 
     @Test
-    void neitherRNorDayWindow_returnsFalse() {
-        List<Transaction> transactions = List.of();
-        PositionSummary summary = summaryWithR(BigDecimal.ZERO);
-        LocalDate asOfDate = ENTRY_DATE.plusDays(1);
+    void losing_withinDayWindow_returnsFalse_becauseTimeRuleNeedsProfit() {
+        // A losing position is never trimmed on time; the initial stop protects it
+        assertFalse(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(-0.4)), 4));
+    }
 
-        assertFalse(evaluator.shouldTrim(position, transactions, summary, asOfDate));
+    @Test
+    void breakeven_withinDayWindow_returnsFalse_becauseZeroIsNotProfit() {
+        assertFalse(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.ZERO), 4));
+    }
+
+    @Test
+    void inProfit_beforeDayWindow_returnsFalse() {
+        assertFalse(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(1)), 2));
+    }
+
+    @Test
+    void inProfit_afterDayWindow_returnsFalse() {
+        assertFalse(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(1)), 6));
     }
 
     @Test
     void exactlyMinDaysHeld_isInclusive_returnsTrue() {
-        List<Transaction> transactions = List.of();
-        PositionSummary summary = summaryWithR(BigDecimal.ZERO);
-        LocalDate asOfDate = ENTRY_DATE.plusDays(3); // == minDaysHeld
-
-        assertTrue(evaluator.shouldTrim(position, transactions, summary, asOfDate));
+        assertTrue(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(1)), 3));
     }
 
     @Test
     void exactlyMaxDaysHeld_isInclusive_returnsTrue() {
-        List<Transaction> transactions = List.of();
-        PositionSummary summary = summaryWithR(BigDecimal.ZERO);
-        LocalDate asOfDate = ENTRY_DATE.plusDays(5); // == maxDaysHeld
-
-        assertTrue(evaluator.shouldTrim(position, transactions, summary, asOfDate));
+        assertTrue(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(1)), 5));
     }
 
     // --- calculateNewTrailingStop ---

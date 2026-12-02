@@ -21,4 +21,5 @@ public interface DailyPriceRepository extends JpaRepository<DailyPrice, Long> {
     @Query("delete from DailyPrice p where p.stock = :stock")
     int deleteByStock(@Param("stock") Stock stock);
     long countByStock(Stock stock);
+    long countByStockAndDateAfter(Stock stock, LocalDate date);
 }

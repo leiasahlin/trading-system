@@ -24,11 +24,12 @@ public class PositionMonitoringService {
     private final SellRuleEvaluator sellRuleEvaluator;
     private final PositionSummaryProvider positionSummaryProvider;
     private final SellRuleConfig sellRuleConfig;
+    private final DailyPriceRepository dailyPriceRepository;
     private static final Logger log = LoggerFactory.getLogger(PositionMonitoringService.class);
 
     public PositionMonitoringService(PositionRepository positionRepository, TransactionRepository transactionRepository,
                                      IndicatorRepository indicatorRepository, PositionAlertRepository positionAlertRepository,
-                                     SellRuleEvaluator sellRuleEvaluator, PositionSummaryProvider positionSummaryProvider, SellRuleConfig sellRuleConfig) {
+                                     SellRuleEvaluator sellRuleEvaluator, PositionSummaryProvider positionSummaryProvider, SellRuleConfig sellRuleConfig, DailyPriceRepository dailyPriceRepository) {
         this.positionRepository = positionRepository;
         this.transactionRepository = transactionRepository;
         this.indicatorRepository = indicatorRepository;
@@ -36,6 +37,7 @@ public class PositionMonitoringService {
         this.sellRuleEvaluator = sellRuleEvaluator;
         this.positionSummaryProvider = positionSummaryProvider;
         this.sellRuleConfig = sellRuleConfig;
+        this.dailyPriceRepository = dailyPriceRepository;
     }
 
     public void monitorAllOpenPositions() {
@@ -60,15 +62,13 @@ public class PositionMonitoringService {
             createAlertIfNotExists(position, PositionAlertType.MOVE_STOP_TO_BREAKEVEN, position.getStopPrice());
         }
 
-        if (sellRuleEvaluator.shouldTrim(position, transactions, summary, LocalDate.now())) {
+        int tradingDaysHeld = (int) dailyPriceRepository.countByStockAndDateAfter(
+                position.getStock(), position.getOpenedAt().toLocalDate());
+
+        if (sellRuleEvaluator.shouldTrim(position, transactions, summary, tradingDaysHeld)) {
             createAlertIfNotExists(position, PositionAlertType.TRIM, null);
         }
 
-        // TODO 3: sellRuleEvaluator.calculateNewTrailingStop(position, maValue)
-        //         Optional<BigDecimal> - om den innehåller ett värde:
-        //           - position.setStopPrice(nyaVärdet)
-        //           - positionRepository.save(position)
-        //           - createAlertIfNotExists(position, PositionAlertType.TRAILING_STOP_UPDATE, nyaVärdet)
         Optional<BigDecimal> trailingStop = sellRuleEvaluator.calculateNewTrailingStop(position, maValue);
 
         if (trailingStop.isPresent()) {
@@ -78,9 +78,6 @@ public class PositionMonitoringService {
             createAlertIfNotExists(position, PositionAlertType.TRAILING_STOP_UPDATE, newStopPrice);
         }
 
-
-        // TODO 4: sellRuleEvaluator.shouldExit(transactions, maValue, summary.currentPrice())
-        //         Om true: createAlertIfNotExists(position, PositionAlertType.EXIT, null)
         if (sellRuleEvaluator.shouldExit(transactions, maValue, summary.currentPrice())) {
             createAlertIfNotExists(position, PositionAlertType.EXIT, null);
         }

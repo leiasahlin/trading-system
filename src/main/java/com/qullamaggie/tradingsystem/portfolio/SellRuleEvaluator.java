@@ -6,8 +6,6 @@ import com.qullamaggie.tradingsystem.data.entity.TransactionType;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,18 +30,23 @@ public class SellRuleEvaluator {
         return hasPartialSell(transactions) && !isStopMoved;
     }
 
+    /**
+     * Trim (sell 1/3 to 1/2) when the position has reached minTrimR, or when it
+     * has been held minDaysHeld to maxDaysHeld trading days and is in profit.
+     * A losing position is never trimmed on time; its initial stop protects it.
+     */
     public boolean shouldTrim(Position position, List<Transaction> transactions,
-                              PositionSummary summary, LocalDate asOfDate) {
+                              PositionSummary summary, int tradingDaysHeld) {
         if (hasPartialSell(transactions)) {
             return false;
         }
 
-        long daysHeld = ChronoUnit.DAYS.between(position.getOpenedAt().toLocalDate(), asOfDate);
-
         boolean hasReachedMinTrimR = summary.currentR().compareTo(config.minTrimR()) >= 0;
-        boolean withinDayWindow = daysHeld >= config.minDaysHeld() && daysHeld <= config.maxDaysHeld();
+        boolean withinDayWindow = tradingDaysHeld >= config.minDaysHeld()
+                && tradingDaysHeld <= config.maxDaysHeld();
+        boolean inProfit = summary.currentR().compareTo(BigDecimal.ZERO) > 0;
 
-        return hasReachedMinTrimR || withinDayWindow;
+        return hasReachedMinTrimR || (withinDayWindow && inProfit);
     }
 
     /**

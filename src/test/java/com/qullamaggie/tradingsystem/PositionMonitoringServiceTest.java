@@ -15,12 +15,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,6 +36,7 @@ class PositionMonitoringServiceTest {
     @Mock private PositionAlertRepository positionAlertRepository;
     @Mock private PositionSummaryProvider positionSummaryProvider;
     @Mock private SellRuleEvaluator sellRuleEvaluator;
+    @Mock private DailyPriceRepository dailyPriceRepository;
 
     private PositionMonitoringService positionMonitoringService;
 
@@ -46,7 +50,8 @@ class PositionMonitoringServiceTest {
         SellRuleConfig config = new SellRuleConfig(BigDecimal.valueOf(2), 3, 5, 10);
         positionMonitoringService = new PositionMonitoringService(
                 positionRepository, transactionRepository, indicatorRepository,
-                positionAlertRepository, sellRuleEvaluator, positionSummaryProvider, config);
+                positionAlertRepository, sellRuleEvaluator, positionSummaryProvider, config,
+                dailyPriceRepository);
 
         stock = new Stock();
         stock.setSymbol("AAPL");
@@ -57,6 +62,7 @@ class PositionMonitoringServiceTest {
         position.setStatus(PositionStatus.OPEN);
         position.setStopPrice(BigDecimal.valueOf(289));
         position.setInitialStopPrice(BigDecimal.valueOf(289));
+        position.setOpenedAt(LocalDate.of(2026, 1, 5).atTime(16, 0));
 
         indicator = new Indicator();
         indicator.setMa10(BigDecimal.valueOf(310));
@@ -71,7 +77,7 @@ class PositionMonitoringServiceTest {
         when(indicatorRepository.findTop1ByStockOrderByDateDesc(stock)).thenReturn(Optional.of(indicator));
 
         when(sellRuleEvaluator.shouldMoveStopToBreakeven(any(), any())).thenReturn(false);
-        when(sellRuleEvaluator.shouldTrim(any(), any(), any(), any())).thenReturn(false);
+        when(sellRuleEvaluator.shouldTrim(any(), any(), any(), anyInt())).thenReturn(false);
         when(sellRuleEvaluator.calculateNewTrailingStop(any(), any())).thenReturn(Optional.empty());
         when(sellRuleEvaluator.shouldExit(any(), any(), any())).thenReturn(false);
     }
@@ -85,8 +91,19 @@ class PositionMonitoringServiceTest {
     }
 
     @Test
+    void shouldPassTradingDaysSinceEntryToTrimRule() {
+        // Four price rows after the entry date = four trading days held
+        when(dailyPriceRepository.countByStockAndDateAfter(stock, LocalDate.of(2026, 1, 5)))
+                .thenReturn(4L);
+
+        positionMonitoringService.monitorAllOpenPositions();
+
+        verify(sellRuleEvaluator).shouldTrim(eq(position), any(), eq(summary), eq(4));
+    }
+
+    @Test
     void trimTriggered_createsTrimAlert_withoutMutatingStopPrice() {
-        when(sellRuleEvaluator.shouldTrim(any(), any(), any(), any())).thenReturn(true);
+        when(sellRuleEvaluator.shouldTrim(any(), any(), any(), anyInt())).thenReturn(true);
         when(positionAlertRepository.existsByPositionAndTypeAndStatus(position, PositionAlertType.TRIM, AlertStatus.NEW))
                 .thenReturn(false);
 
@@ -149,7 +166,7 @@ class PositionMonitoringServiceTest {
 
     @Test
     void ruleTriggered_butAlertAlreadyExists_doesNotCreateDuplicate() {
-        when(sellRuleEvaluator.shouldTrim(any(), any(), any(), any())).thenReturn(true);
+        when(sellRuleEvaluator.shouldTrim(any(), any(), any(), anyInt())).thenReturn(true);
         when(positionAlertRepository.existsByPositionAndTypeAndStatus(position, PositionAlertType.TRIM, AlertStatus.NEW))
                 .thenReturn(true);
 
