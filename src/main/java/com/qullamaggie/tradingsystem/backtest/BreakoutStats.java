@@ -14,6 +14,7 @@ public class BreakoutStats {
 
     private final Map<Integer, YearStats> byYear = new TreeMap<>();
     private final List<BreakoutDay> interestingDays = new ArrayList<>();
+    private final List<SimulatedTrade> trades = new ArrayList<>();
 
     public void record(BreakoutDay day) {
         int year = day.date().getYear();
@@ -36,5 +37,13 @@ public class BreakoutStats {
 
     public List<BreakoutDay> interestingDays() {
         return interestingDays;
+    }
+
+    public void recordTrades(List<SimulatedTrade> stockTrades) {
+        trades.addAll(stockTrades);
+    }
+
+    public List<SimulatedTrade> trades() {
+        return trades;
     }
 }

@@ -5,7 +5,11 @@ import com.qullamaggie.tradingsystem.backtest.BreakoutDay;
 import com.qullamaggie.tradingsystem.backtest.BreakoutStats;
 import com.qullamaggie.tradingsystem.backtest.DayStatus;
 import com.qullamaggie.tradingsystem.backtest.RegimeHistory;
+import com.qullamaggie.tradingsystem.backtest.ExitReason;
+import com.qullamaggie.tradingsystem.backtest.SimulatedTrade;
 import com.qullamaggie.tradingsystem.backtest.StockHistoryEvaluator;
+import com.qullamaggie.tradingsystem.backtest.TradeSimulator;
+import com.qullamaggie.tradingsystem.backtest.TradeSimulator.TradeEntry;
 import com.qullamaggie.tradingsystem.data.entity.DailyPrice;
 import com.qullamaggie.tradingsystem.data.entity.RegimeStatus;
 import com.qullamaggie.tradingsystem.data.entity.Stock;
@@ -21,15 +25,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -43,6 +51,7 @@ public class BreakoutBacktestServiceTest {
     @Mock private DailyPriceRepository dailyPriceRepository;
     @Mock private RegimeHistory regimeHistory;
     @Mock private StockHistoryEvaluator stockHistoryEvaluator;
+    @Mock private TradeSimulator tradeSimulator;
 
     private BreakoutBacktestService service;
     private Stock spy;
@@ -53,7 +62,7 @@ public class BreakoutBacktestServiceTest {
     void setUp() {
         MarketRegimeConfig config = new MarketRegimeConfig(List.of("SPY"), RegimeMode.ANY, 10, 20);
         service = new BreakoutBacktestService(stockRepository, dailyPriceRepository,
-                regimeHistory, stockHistoryEvaluator, config);
+                regimeHistory, stockHistoryEvaluator, config, tradeSimulator);
 
         spy = stock("SPY", StockType.INDEX);
         aapl = stock("AAPL", StockType.TRADEABLE);
@@ -118,6 +127,116 @@ public class BreakoutBacktestServiceTest {
 
         assertEquals(List.of(signal), stats.interestingDays());
         assertEquals(1, stats.byYear().get(2021).signals());
+    }
+
+    // --- simulated trades ---
+
+    @Test
+    void shouldSimulateOnlySignalDays() {
+        List<DailyPrice> prices = givenAaplPrices(10);
+        givenDays(
+                day(prices, 2, RegimeStatus.RISK_ON, DayStatus.NO_FLAG),
+                day(prices, 3, RegimeStatus.RISK_ON, DayStatus.EVALUATED, BreakoutCriterion.PULLBACK),
+                day(prices, 4, RegimeStatus.RISK_ON, DayStatus.EVALUATED));     // the only signal
+        givenEveryOrderFilledAndClosedOn(prices, 6);
+
+        BreakoutStats stats = service.run(FROM);
+
+        assertEquals(1, stats.trades().size());
+        verify(tradeSimulator).findEntry(prices, 4);
+    }
+
+    @Test
+    void signalWhileTradeIsOpenShouldBeIgnored_butSignalOnExitDayIsAllowed() {
+        List<DailyPrice> prices = givenAaplPrices(20);
+        givenDays(
+                day(prices, 2, RegimeStatus.RISK_ON, DayStatus.EVALUATED),     // trade, closes on day 6
+                day(prices, 4, RegimeStatus.RISK_ON, DayStatus.EVALUATED),     // still open: ignored
+                day(prices, 6, RegimeStatus.RISK_ON, DayStatus.EVALUATED));    // exit day: allowed
+        givenEveryOrderFilledAndClosedOn(prices, 6);
+
+        BreakoutStats stats = service.run(FROM);
+
+        assertEquals(2, stats.trades().size());
+        verify(tradeSimulator).findEntry(prices, 2);
+        verify(tradeSimulator, never()).findEntry(prices, 4);
+        verify(tradeSimulator).findEntry(prices, 6);
+    }
+
+    @Test
+    void riskOffTradeShouldNotBlockRiskOnSignal() {
+        List<DailyPrice> prices = givenAaplPrices(20);
+        givenDays(
+                day(prices, 2, RegimeStatus.RISK_OFF, DayStatus.EVALUATED),    // informational trade
+                day(prices, 4, RegimeStatus.RISK_ON, DayStatus.EVALUATED));    // must still be bought
+        givenEveryOrderFilledAndClosedOn(prices, 10);
+
+        BreakoutStats stats = service.run(FROM);
+
+        assertEquals(2, stats.trades().size());
+        verify(tradeSimulator).findEntry(prices, 4);
+    }
+
+    @Test
+    void unfilledOrderShouldNotBlockTheNextSignal() {
+        List<DailyPrice> prices = givenAaplPrices(10);
+        givenDays(
+                day(prices, 2, RegimeStatus.RISK_ON, DayStatus.EVALUATED),
+                day(prices, 3, RegimeStatus.RISK_ON, DayStatus.EVALUATED));
+        when(tradeSimulator.findEntry(prices, 2)).thenReturn(Optional.empty());
+        when(tradeSimulator.findEntry(prices, 3)).thenReturn(Optional.of(entryAt(4)));
+        when(tradeSimulator.runTrade(eq("AAPL"), any(), eq(prices), eq(3), any()))
+                .thenReturn(trade(prices, 3, 8));
+
+        BreakoutStats stats = service.run(FROM);
+
+        assertEquals(1, stats.trades().size());
+        verify(tradeSimulator, never()).runTrade(any(), any(), any(), eq(2), any());
+    }
+
+    private List<DailyPrice> givenAaplPrices(int count) {
+        givenIndexWithRegimes();
+        when(stockRepository.findAll()).thenReturn(List.of(aapl));
+        List<DailyPrice> prices = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            DailyPrice p = new DailyPrice();
+            p.setDate(FROM.plusDays(i));
+            prices.add(p);
+        }
+        when(dailyPriceRepository.findByStockOrderByDateAsc(aapl)).thenReturn(prices);
+        return prices;
+    }
+
+    private void givenDays(BreakoutDay... days) {
+        when(stockHistoryEvaluator.evaluate(eq("AAPL"), anyList(), anyMap(), any()))
+                .thenReturn(List.of(days));
+    }
+
+    /** Every order is filled the day after its signal and closed on exitIndex. */
+    private void givenEveryOrderFilledAndClosedOn(List<DailyPrice> prices, int exitIndex) {
+        when(tradeSimulator.findEntry(eq(prices), anyInt()))
+                .thenAnswer(inv -> Optional.of(entryAt(inv.<Integer>getArgument(1) + 1)));
+        when(tradeSimulator.runTrade(eq("AAPL"), any(), eq(prices), anyInt(), any()))
+                .thenAnswer(inv -> trade(prices, inv.<Integer>getArgument(3), exitIndex));
+    }
+
+    private BreakoutDay day(List<DailyPrice> prices, int index, RegimeStatus regime,
+                            DayStatus status, BreakoutCriterion... failed) {
+        Set<BreakoutCriterion> failedSet = failed.length == 0
+                ? EnumSet.noneOf(BreakoutCriterion.class)
+                : EnumSet.copyOf(List.of(failed));
+        return new BreakoutDay("AAPL", prices.get(index).getDate(), regime, status, failedSet);
+    }
+
+    private TradeEntry entryAt(int index) {
+        return new TradeEntry(index, BigDecimal.valueOf(100), BigDecimal.valueOf(96));
+    }
+
+    private SimulatedTrade trade(List<DailyPrice> prices, int signalIndex, int exitIndex) {
+        return new SimulatedTrade("AAPL", RegimeStatus.RISK_ON,
+                prices.get(signalIndex).getDate(), prices.get(signalIndex + 1).getDate(),
+                BigDecimal.valueOf(100), BigDecimal.valueOf(96), false,
+                prices.get(exitIndex).getDate(), ExitReason.INITIAL_STOP, BigDecimal.valueOf(-1));
     }
 
     private void givenIndexWithRegimes() {

@@ -14,8 +14,7 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Runs the breakout signal backtest: builds the historical market regime,
@@ -30,17 +29,19 @@ public class BreakoutBacktestService {
     private final RegimeHistory regimeHistory;
     private final StockHistoryEvaluator stockHistoryEvaluator;
     private final MarketRegimeConfig regimeConfig;
+    private final TradeSimulator tradeSimulator;
 
     public BreakoutBacktestService(StockRepository stockRepository,
                                    DailyPriceRepository dailyPriceRepository,
                                    RegimeHistory regimeHistory,
                                    StockHistoryEvaluator stockHistoryEvaluator,
-                                   MarketRegimeConfig regimeConfig) {
+                                   MarketRegimeConfig regimeConfig, TradeSimulator tradeSimulator) {
         this.stockRepository = stockRepository;
         this.dailyPriceRepository = dailyPriceRepository;
         this.regimeHistory = regimeHistory;
         this.stockHistoryEvaluator = stockHistoryEvaluator;
         this.regimeConfig = regimeConfig;
+        this.tradeSimulator = tradeSimulator;
     }
 
     public BreakoutStats run(LocalDate from) {
@@ -67,6 +68,7 @@ public class BreakoutBacktestService {
                 List<BreakoutDay> days = stockHistoryEvaluator.evaluate(stock.getSymbol(), prices,
                         regimes, from);
                 stats.recordAll(days);
+                stats.recordTrades(simulateTrades(stock.getSymbol(), prices, days));
             } catch (Exception e) {
                 log.warn("Backtest misslyckades för {}: {}", stock.getSymbol(), e.getMessage());
             }
@@ -75,9 +77,51 @@ public class BreakoutBacktestService {
             }
         }
 
-        log.info("Backtest klar på {} s, {} signaler och nästan-träffar",
+        log.info("Backtest klar på {} s, {} signaler och nästan-träffar, {} simulerade affärer",
                 Duration.between(started, Instant.now()).toSeconds(),
-                stats.interestingDays().size());
+                stats.interestingDays().size(),
+                stats.trades().size());
         return stats;
+    }
+
+    /**
+     * Turns one stock's signal days into simulated trades. One trade at a time per
+     * regime: while a trade is open, new signals in the same regime are ignored,
+     * like in the live system. RISK_ON and RISK_OFF are kept apart so the
+     * informational RISK_OFF trades never block what the live system would buy.
+     */
+    List<SimulatedTrade> simulateTrades(String symbol, List<DailyPrice> prices, List<BreakoutDay> days) {
+        // Position of each date in prices, so a signal date can be turned into an index
+        Map<LocalDate, Integer> indexByDate = new HashMap<>();
+        for (int i = 0; i < prices.size(); i++) {
+            indexByDate.put(prices.get(i).getDate(), i);
+        }
+
+        List<SimulatedTrade> trades = new ArrayList<>();
+        Map<RegimeStatus, LocalDate> busyUntil = new EnumMap<>(RegimeStatus.class);
+
+        for (BreakoutDay day : days) {
+            if (!day.isSignal()) {
+                continue;
+            }
+
+            // A trade in this regime is still open on the signal day: ignore the signal
+            LocalDate openUntil = busyUntil.get(day.regime());
+            if (openUntil != null && day.date().isBefore(openUntil)) {
+                continue;
+            }
+
+            int signalIndex = indexByDate.get(day.date());
+            Optional<TradeSimulator.TradeEntry> entry = tradeSimulator.findEntry(prices, signalIndex);
+            if (entry.isEmpty()) {
+                continue;   // not filled or rejected by the ADR rule
+            }
+
+            SimulatedTrade trade = tradeSimulator.runTrade(symbol, day.regime(), prices,
+                    signalIndex, entry.get());
+            trades.add(trade);
+            busyUntil.put(day.regime(), trade.exitDate());
+        }
+        return trades;
     }
 }
