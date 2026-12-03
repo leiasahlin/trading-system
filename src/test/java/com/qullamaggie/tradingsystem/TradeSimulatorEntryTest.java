@@ -4,7 +4,11 @@ import com.qullamaggie.tradingsystem.backtest.TradeSimulator;
 import com.qullamaggie.tradingsystem.backtest.TradeSimulator.TradeEntry;
 import com.qullamaggie.tradingsystem.data.entity.DailyPrice;
 import com.qullamaggie.tradingsystem.data.entity.Indicator;
+import com.qullamaggie.tradingsystem.indicators.IndicatorCalculator;
 import com.qullamaggie.tradingsystem.indicators.service.IndicatorService;
+import com.qullamaggie.tradingsystem.portfolio.PositionCalculator;
+import com.qullamaggie.tradingsystem.portfolio.SellRuleConfig;
+import com.qullamaggie.tradingsystem.portfolio.SellRuleEvaluator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +38,10 @@ public class TradeSimulatorEntryTest {
 
     @BeforeEach
     void setUp() {
-        simulator = new TradeSimulator(indicatorService);
+        simulator = new TradeSimulator(indicatorService,
+                new SellRuleEvaluator(new SellRuleConfig(BigDecimal.valueOf(2), 3, 5, 10)),
+                new PositionCalculator(), new IndicatorCalculator(),
+                new SellRuleConfig(BigDecimal.valueOf(2), 3, 5, 10));
 
         // Signal on day 0: low 96. Breakout level (consolidation high) 100, ADR 6 %.
         prices = new ArrayList<>();
