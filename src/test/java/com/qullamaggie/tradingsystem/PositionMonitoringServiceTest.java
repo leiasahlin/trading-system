@@ -78,7 +78,6 @@ class PositionMonitoringServiceTest {
 
         when(sellRuleEvaluator.shouldMoveStopToBreakeven(any(), any())).thenReturn(false);
         when(sellRuleEvaluator.shouldTrim(any(), any(), any(), anyInt())).thenReturn(false);
-        when(sellRuleEvaluator.calculateNewTrailingStop(any(), any())).thenReturn(Optional.empty());
         when(sellRuleEvaluator.shouldExit(any(), any(), any())).thenReturn(false);
     }
 
@@ -134,21 +133,16 @@ class PositionMonitoringServiceTest {
     }
 
     @Test
-    void trailingStopTriggered_updatesStopPrice_andCreatesAlert() {
-        BigDecimal newStop = BigDecimal.valueOf(315);
-        when(sellRuleEvaluator.calculateNewTrailingStop(any(), any())).thenReturn(Optional.of(newStop));
-        when(positionAlertRepository.existsByPositionAndTypeAndStatus(
-                position, PositionAlertType.TRAILING_STOP_UPDATE, AlertStatus.NEW)).thenReturn(false);
+    void trimmedPosition_stopStaysAtBreakeven_evenWhenMaIsHigher() {
+        // Already trimmed and moved to breakeven (305); MA10 has risen to 310.
+        // The stop must not follow the MA: the MA rule is a close-based exit only.
+        position.setStopPrice(BigDecimal.valueOf(305));
 
         positionMonitoringService.monitorAllOpenPositions();
 
-        assertEquals(0, newStop.compareTo(position.getStopPrice()));
-        verify(positionRepository).save(position);
-
-        ArgumentCaptor<PositionAlert> captor = ArgumentCaptor.forClass(PositionAlert.class);
-        verify(positionAlertRepository).save(captor.capture());
-        assertEquals(PositionAlertType.TRAILING_STOP_UPDATE, captor.getValue().getType());
-        assertEquals(0, newStop.compareTo(captor.getValue().getSuggestedStopPrice()));
+        assertEquals(0, BigDecimal.valueOf(305).compareTo(position.getStopPrice()));
+        verify(positionRepository, never()).save(any());
+        verifyNoInteractions(positionAlertRepository);
     }
 
     @Test

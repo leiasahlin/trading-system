@@ -69,15 +69,6 @@ public class PositionMonitoringService {
             createAlertIfNotExists(position, PositionAlertType.TRIM, null);
         }
 
-        Optional<BigDecimal> trailingStop = sellRuleEvaluator.calculateNewTrailingStop(position, maValue);
-
-        if (trailingStop.isPresent()) {
-            BigDecimal newStopPrice = trailingStop.get();
-            position.setStopPrice(newStopPrice);
-            positionRepository.save(position);
-            createAlertIfNotExists(position, PositionAlertType.TRAILING_STOP_UPDATE, newStopPrice);
-        }
-
         if (sellRuleEvaluator.shouldExit(transactions, maValue, summary.currentPrice())) {
             createAlertIfNotExists(position, PositionAlertType.EXIT, null);
         }

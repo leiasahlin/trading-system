@@ -13,7 +13,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -143,44 +142,7 @@ class SellRuleEvaluatorTest {
         assertTrue(evaluator.shouldTrim(position, List.of(), summaryWithR(BigDecimal.valueOf(1)), 5));
     }
 
-    // --- calculateNewTrailingStop ---
-
-    @Test
-    void notYetPastBreakeven_returnsEmpty_regardlessOfMaValue() {
-        Optional<BigDecimal> result = evaluator.calculateNewTrailingStop(position, BigDecimal.valueOf(310));
-
-        assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void pastBreakeven_maLowerThanCurrentStop_returnsEmpty() {
-        position.setStopPrice(BigDecimal.valueOf(305)); // already moved to breakeven
-
-        Optional<BigDecimal> result = evaluator.calculateNewTrailingStop(position, BigDecimal.valueOf(300));
-
-        assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void pastBreakeven_maEqualToCurrentStop_returnsEmpty() {
-        position.setStopPrice(BigDecimal.valueOf(305));
-
-        Optional<BigDecimal> result = evaluator.calculateNewTrailingStop(position, BigDecimal.valueOf(305));
-
-        assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void pastBreakeven_maHigherThanCurrentStop_returnsNewStopValue() {
-        position.setStopPrice(BigDecimal.valueOf(305));
-
-        Optional<BigDecimal> result = evaluator.calculateNewTrailingStop(position, BigDecimal.valueOf(315));
-
-        assertTrue(result.isPresent());
-        assertEquals(0, BigDecimal.valueOf(315).compareTo(result.get()));
-    }
-
-// --- shouldExit ---
+    // --- shouldExit ---
 
     private List<Transaction> trimmed() {
         return List.of(
