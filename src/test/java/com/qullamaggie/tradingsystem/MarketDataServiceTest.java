@@ -1,5 +1,6 @@
 package com.qullamaggie.tradingsystem;
 
+import com.qullamaggie.tradingsystem.data.MarketClock;
 import com.qullamaggie.tradingsystem.data.MarketDataConfig;
 import com.qullamaggie.tradingsystem.data.dto.RefreshSummary;
 import com.qullamaggie.tradingsystem.data.entity.DailyPrice;
@@ -22,7 +23,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +51,7 @@ public class MarketDataServiceTest {
         marketDataService = new MarketDataService(
                 marketDataProvider, stockRepository, dailyPriceRepository, new SplitAdjuster(),
                 new MarketDataConfig(LocalDate.of(2019, 12, 1)),
-                priceHistoryWriter);
+                priceHistoryWriter, new MarketClock());
 
         stock = new Stock();
         stock.setSymbol("AAPL");
@@ -219,5 +222,45 @@ public class MarketDataServiceTest {
         // The failing stock never reaches the writer, so its old history stays
         verify(priceHistoryWriter, never()).replaceHistory(eq(broken), anyList());
         verify(priceHistoryWriter).replaceHistory(eq(stock), anyList());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void shouldNotSaveTodaysBarWhileMarketIsOpen() {
+        ZoneId newYork = ZoneId.of("America/New_York");
+        LocalDate todayNy = LocalDate.now(newYork);
+
+        // Frozen at 10:00 New York time today: the market is open
+        MarketClock openMarket = new MarketClock(
+                Clock.fixed(todayNy.atTime(10, 0).atZone(newYork).toInstant(), newYork));
+        MarketDataService service = new MarketDataService(
+                marketDataProvider, stockRepository, dailyPriceRepository, new SplitAdjuster(),
+                new MarketDataConfig(LocalDate.of(2019, 6, 1)), priceHistoryWriter, openMarket);
+
+        DailyPrice lastStored = new DailyPrice();
+        lastStored.setDate(todayNy.minusDays(3));
+        lastStored.setClose(BigDecimal.TEN);
+        when(dailyPriceRepository.findTop1ByStockOrderByDateDesc(stock))
+                .thenReturn(Optional.of(lastStored));
+
+        DailyPrice twoDaysAgo = priceOn(todayNy.minusDays(2));
+        DailyPrice yesterday = priceOn(todayNy.minusDays(1));
+        DailyPrice today = priceOn(todayNy);   // half a day of trading
+        when(marketDataProvider.fetchDailyPrices(eq("AAPL"), anyInt()))
+                .thenReturn(List.of(twoDaysAgo, yesterday, today));
+
+        int saved = service.refreshPrices(stock);
+
+        ArgumentCaptor<List<DailyPrice>> captor = ArgumentCaptor.forClass(List.class);
+        verify(dailyPriceRepository).saveAll(captor.capture());
+        assertEquals(List.of(twoDaysAgo, yesterday), captor.getValue());
+        assertEquals(2, saved);
+    }
+
+    private DailyPrice priceOn(LocalDate date) {
+        DailyPrice p = new DailyPrice();
+        p.setDate(date);
+        p.setClose(BigDecimal.TEN);
+        return p;
     }
 }

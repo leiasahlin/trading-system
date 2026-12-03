@@ -1,5 +1,6 @@
 package com.qullamaggie.tradingsystem.data.service;
 
+import com.qullamaggie.tradingsystem.data.MarketClock;
 import com.qullamaggie.tradingsystem.data.MarketDataConfig;
 import com.qullamaggie.tradingsystem.data.dto.RefreshSummary;
 import com.qullamaggie.tradingsystem.data.dto.StockSplit;
@@ -30,17 +31,19 @@ public class MarketDataService {
     private static final int MAX_REFRESH_FAILURES = 3;
     private final MarketDataConfig config;
     private final PriceHistoryWriter priceHistoryWriter;
+    private final MarketClock marketClock;
 
 
     public MarketDataService(MarketDataProvider marketDataProvider,
                              StockRepository stockRepository,
-                             DailyPriceRepository dailyPriceRepository, SplitAdjuster splitAdjuster, MarketDataConfig config, PriceHistoryWriter priceHistoryWriter) {
+                             DailyPriceRepository dailyPriceRepository, SplitAdjuster splitAdjuster, MarketDataConfig config, PriceHistoryWriter priceHistoryWriter, MarketClock marketClock) {
         this.marketDataProvider = marketDataProvider;
         this.stockRepository = stockRepository;
         this.dailyPriceRepository = dailyPriceRepository;
         this.splitAdjuster = splitAdjuster;
         this.config = config;
         this.priceHistoryWriter = priceHistoryWriter;
+        this.marketClock = marketClock;
     }
 
     /**
@@ -157,7 +160,7 @@ public class MarketDataService {
         List<DailyPrice> newPrices = new ArrayList<>();
 
         for (DailyPrice price : prices) {
-            if (!price.getDate().isBefore(startDate)) {
+            if (!price.getDate().isBefore(startDate) && marketClock.isCompleted(price.getDate())) {
                 price.setStock(stock);
                 newPrices.add(price);
             }
@@ -185,7 +188,7 @@ public class MarketDataService {
         List<DailyPrice> history = new ArrayList<>();
 
         for (DailyPrice price : prices) {
-            if (!price.getDate().isBefore(startDate)) {
+            if (!price.getDate().isBefore(startDate) && marketClock.isCompleted(price.getDate())) {
                 price.setStock(stock);
                 history.add(price);
             }
