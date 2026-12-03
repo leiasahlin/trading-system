@@ -1,14 +1,18 @@
 package com.qullamaggie.tradingsystem.backtest;
 
+import com.qullamaggie.tradingsystem.data.entity.RegimeStatus;
 import com.qullamaggie.tradingsystem.scanner.BreakoutCriterion;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * Writes backtest results as semicolon-separated files, which
@@ -75,5 +79,67 @@ public class BacktestCsvWriter {
         Files.createDirectories(file.getParent());
         Files.write(file, lines);
         return file;
+    }
+
+    public Path writeTrades(BreakoutStats stats, Path file) throws IOException {
+        List<String> lines = new ArrayList<>();
+        lines.add(String.join(SEP, "symbol", "regime", "signal_date", "entry_date", "entry_price",
+                "initial_stop", "trimmed", "exit_date", "exit_reason", "result_r"));
+
+        for (SimulatedTrade t : stats.trades()) {
+            lines.add(String.join(SEP,
+                    t.symbol(),
+                    t.regime().name(),
+                    t.signalDate().toString(),
+                    t.entryDate().toString(),
+                    decimal(t.entryPrice()),
+                    decimal(t.initialStop()),
+                    String.valueOf(t.trimmed()),
+                    t.exitDate().toString(),
+                    t.exitReason().name(),
+                    decimal(t.resultR())));
+        }
+
+        Files.createDirectories(file.getParent());
+        Files.write(file, lines);
+        return file;
+    }
+
+    public Path writeTradeSummary(BreakoutStats stats, Path file) throws IOException {
+        List<String> lines = new ArrayList<>();
+        lines.add(String.join(SEP, "regime", "year", "trades", "wins", "win_rate",
+                "avg_win_r", "avg_loss_r", "expectancy_r", "total_r"));
+
+        // regime -> year -> trades, both levels sorted
+        Map<RegimeStatus, Map<Integer, List<SimulatedTrade>>> grouped = stats.trades().stream()
+                .collect(Collectors.groupingBy(SimulatedTrade::regime, TreeMap::new,
+                        Collectors.groupingBy(t -> t.entryDate().getYear(), TreeMap::new,
+                                Collectors.toList())));
+
+        for (Map.Entry<RegimeStatus, Map<Integer, List<SimulatedTrade>>> regime : grouped.entrySet()) {
+            List<SimulatedTrade> allYears = new ArrayList<>();
+            for (Map.Entry<Integer, List<SimulatedTrade>> year : regime.getValue().entrySet()) {
+                lines.add(summaryRow(regime.getKey().name(), String.valueOf(year.getKey()),
+                        TradeSummary.of(year.getValue())));
+                allYears.addAll(year.getValue());
+            }
+            lines.add(summaryRow(regime.getKey().name(), "ALL", TradeSummary.of(allYears)));
+        }
+
+        Files.createDirectories(file.getParent());
+        Files.write(file, lines);
+        return file;
+    }
+
+    private String summaryRow(String regime, String year, TradeSummary s) {
+        return String.join(SEP, regime, year,
+                String.valueOf(s.trades()), String.valueOf(s.wins()),
+                decimal(s.winRate()), decimal(s.avgWinR()), decimal(s.avgLossR()),
+                decimal(s.expectancyR()), decimal(s.totalR()));
+    }
+
+    /** Decimal comma, which Swedish Excel reads as a number. */
+    private String decimal(BigDecimal value) {
+        return value.toPlainString().replace('.', ',');
     }
 }
