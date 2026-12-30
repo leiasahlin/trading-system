@@ -43,6 +43,31 @@ public class SplitAdjuster {
     }
 
     /**
+     * True if the split is still visible as a jump in the prices, i.e. the
+     * provider has not adjusted for it. Prices are oldest first.
+     */
+    public boolean needsAdjustment(List<DailyPrice> prices, StockSplit split) {
+        DailyPrice before = null;   // sista dagen före splitten
+        DailyPrice after = null;    // första dagen från och med splitten
+
+        for (DailyPrice price : prices) {
+            if (price.getDate().isBefore(split.date())) {
+                before = price;
+            } else if (after == null) {
+                after = price;
+            }
+        }
+        if (before == null || after == null) {
+            return false;   // går inte att avgöra
+        }
+
+        double factor = after.getClose().doubleValue() / before.getClose().doubleValue();
+        double distanceToSplit = Math.abs(Math.log(factor / split.ratio().doubleValue()));
+        double distanceToNoSplit = Math.abs(Math.log(factor));
+        return distanceToSplit < distanceToNoSplit;
+    }
+
+    /**
      * Applies each split to the prices dated before it: prices are multiplied by
      * the ratio and volumes divided, bringing the history onto today's scale.
      */

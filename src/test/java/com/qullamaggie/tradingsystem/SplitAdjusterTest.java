@@ -154,4 +154,45 @@ class SplitAdjusterTest {
 
         assertTrue(adjuster.looksLikeSplit(prices));
     }
+
+    @Test
+    void needsAdjustment_falseWhenProviderAlreadyAdjusted() {
+        // AAPL 4:1, riktiga priser från Twelve Data
+        List<DailyPrice> prices = List.of(
+                price(LocalDate.of(2020, 8, 28), "124.8075", 187_630_000),
+                price(LocalDate.of(2020, 8, 31), "129.04", 225_702_700));
+
+        assertFalse(adjuster.needsAdjustment(prices,
+                new StockSplit(LocalDate.of(2020, 8, 31), new BigDecimal("0.25"))));
+    }
+
+    @Test
+    void needsAdjustment_trueWhenPricesAreRaw() {
+        // NFE 1:50
+        List<DailyPrice> prices = List.of(
+                price(LocalDate.of(2026, 9, 9), "0.273", 5_400_400),
+                price(LocalDate.of(2026, 9, 15), "12.77", 510_600));
+
+        assertTrue(adjuster.needsAdjustment(prices,
+                new StockSplit(LocalDate.of(2026, 9, 14), BigDecimal.valueOf(50))));
+    }
+
+    @Test
+    void needsAdjustment_detectsThreeForTwoSplit() {
+        StockSplit split = new StockSplit(LocalDate.of(2026, 9, 10), new BigDecimal("0.6667"));
+
+        assertTrue(adjuster.needsAdjustment(List.of(
+                price(LocalDate.of(2026, 9, 9), "90", 100_000),
+                price(LocalDate.of(2026, 9, 10), "61", 150_000)), split));
+        assertFalse(adjuster.needsAdjustment(List.of(
+                price(LocalDate.of(2026, 9, 9), "60", 150_000),
+                price(LocalDate.of(2026, 9, 10), "61", 150_000)), split));
+    }
+
+    @Test
+    void needsAdjustment_falseWithoutPricesAfterSplit() {
+        assertFalse(adjuster.needsAdjustment(
+                List.of(price(LocalDate.of(2026, 9, 9), "60", 100_000)),
+                new StockSplit(LocalDate.of(2026, 9, 14), new BigDecimal("0.5"))));
+    }
 }
