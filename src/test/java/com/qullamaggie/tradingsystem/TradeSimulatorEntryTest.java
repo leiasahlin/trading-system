@@ -1,5 +1,6 @@
 package com.qullamaggie.tradingsystem;
 
+import com.qullamaggie.tradingsystem.backtest.EntryOutcome;
 import com.qullamaggie.tradingsystem.backtest.TradeSimulator;
 import com.qullamaggie.tradingsystem.backtest.TradeSimulator.TradeEntry;
 import com.qullamaggie.tradingsystem.data.entity.DailyPrice;
@@ -136,6 +137,32 @@ public class TradeSimulatorEntryTest {
         verify(indicatorService).calculateIndicators(captor.capture());
         assertEquals(1, captor.getValue().size());
         assertEquals(START, captor.getValue().getLast().getDate());
+    }
+
+    @Test
+    void rejectionReason_stopTooWideAtPlannedPrice() {
+        givenSignal(100, 3);                         // 4 % risk mot ADR 3 %
+        prices.add(bar(1, 98.6, 99.9, 98, 99));      // nådde inte heller nivån
+        assertEquals(EntryOutcome.STOP_TOO_WIDE, simulator.rejectionReason(prices, 0));
+    }
+
+    @Test
+    void rejectionReason_levelNotReached() {
+        givenSignal(100, 6);
+        prices.add(bar(1, 98.6, 99.9, 98, 99));
+        assertEquals(EntryOutcome.NOT_REACHED, simulator.rejectionReason(prices, 0));
+    }
+
+    @Test
+    void rejectionReason_gapMadeTheStopTooWide() {
+        givenSignal(100, 5);                         // 4 % vid nivån, 5,9 % vid öppningen
+        prices.add(bar(1, 102, 106, 101, 105));
+        assertEquals(EntryOutcome.GAP_TOO_WIDE, simulator.rejectionReason(prices, 0));
+    }
+
+    @Test
+    void rejectionReason_signalOnTheLastDay() {
+        assertEquals(EntryOutcome.NO_NEXT_DAY, simulator.rejectionReason(prices, 0));
     }
 
     private void givenSignal(double consolidationHigh, double adr) {
