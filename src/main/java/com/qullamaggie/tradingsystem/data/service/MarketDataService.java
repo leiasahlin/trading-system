@@ -148,13 +148,15 @@ public class MarketDataService {
             return history.size();
         }
 
-        // Existing stock: fetch only the days after the last stored date
+        LocalDate lastStored = latestRow.get().getDate();
         LocalDate startDate = latestRow.get().getDate().plusDays(1);
+        LocalDate today = LocalDate.now();
 
-        long daysToFetch = ChronoUnit.DAYS.between(startDate, LocalDate.now());
-        if (daysToFetch <= 0) {
+        if (!lastStored.isBefore(today)) {
             return 0;
         }
+
+        long daysToFetch = ChronoUnit.DAYS.between(lastStored, today) + 1;
 
         List<DailyPrice> prices = marketDataProvider.fetchDailyPrices(stock.getSymbol(), (int) daysToFetch);
         List<DailyPrice> newPrices = new ArrayList<>();

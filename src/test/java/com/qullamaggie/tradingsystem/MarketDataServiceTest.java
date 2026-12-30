@@ -77,6 +77,32 @@ public class MarketDataServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void shouldFetchTodaysBarWhenYesterdayIsStored() {
+        ZoneId newYork = ZoneId.of("America/New_York");
+        LocalDate today = LocalDate.now();
+        MarketClock afterClose = new MarketClock(
+                Clock.fixed(today.atTime(17, 0).atZone(newYork).toInstant(), newYork));
+        MarketDataService service = new MarketDataService(
+                marketDataProvider, stockRepository, dailyPriceRepository, new SplitAdjuster(),
+                new MarketDataConfig(LocalDate.of(2019, 12, 1)), priceHistoryWriter, afterClose);
+
+        DailyPrice yesterdayBar = priceOn(today.minusDays(1));
+        DailyPrice todayBar = priceOn(today);
+        when(dailyPriceRepository.findTop1ByStockOrderByDateDesc(stock))
+                .thenReturn(Optional.of(yesterdayBar));
+        when(marketDataProvider.fetchDailyPrices(eq("AAPL"), anyInt()))
+                .thenReturn(List.of(todayBar, yesterdayBar));
+
+        assertEquals(1, service.refreshPrices(stock));
+
+        verify(marketDataProvider).fetchDailyPrices("AAPL", 2);
+        ArgumentCaptor<List<DailyPrice>> saved = ArgumentCaptor.forClass(List.class);
+        verify(dailyPriceRepository).saveAll(saved.capture());
+        assertEquals(List.of(todayBar), saved.getValue());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void shouldDropPricesBeforeHistoryStart() {
         when(dailyPriceRepository.findTop1ByStockOrderByDateDesc(stock))
                 .thenReturn(Optional.empty());
@@ -115,7 +141,7 @@ public class MarketDataServiceTest {
 
         marketDataService.refreshPrices(stock);
 
-        verify(marketDataProvider).fetchDailyPrices(eq("AAPL"), eq(2));
+        verify(marketDataProvider).fetchDailyPrices(eq("AAPL"), eq(4));
         verify(dailyPriceRepository).saveAll(anyList());
     }
 
