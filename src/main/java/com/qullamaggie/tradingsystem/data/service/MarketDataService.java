@@ -226,7 +226,12 @@ public class MarketDataService {
         if (!splitAdjuster.looksLikeSplit(prices)) {
             return;
         }
-        List<StockSplit> splits = marketDataProvider.fetchSplits(stock.getSymbol());
+        // Twelve Data har oftast redan justerat, så bara splittar
+        // som fortfarande syns som ett hopp tas med
+        List<StockSplit> splits = marketDataProvider.fetchSplits(stock.getSymbol()).stream()
+                .filter(split -> splitAdjuster.needsAdjustment(prices, split))
+                .toList();
+
         if (!splits.isEmpty()) {
             log.info("{}: justerar historik för {} split(ar)", stock.getSymbol(), splits.size());
             splitAdjuster.adjust(prices, splits);

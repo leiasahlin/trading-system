@@ -3,6 +3,7 @@ package com.qullamaggie.tradingsystem;
 import com.qullamaggie.tradingsystem.data.MarketClock;
 import com.qullamaggie.tradingsystem.data.MarketDataConfig;
 import com.qullamaggie.tradingsystem.data.dto.RefreshSummary;
+import com.qullamaggie.tradingsystem.data.dto.StockSplit;
 import com.qullamaggie.tradingsystem.data.entity.DailyPrice;
 import com.qullamaggie.tradingsystem.data.entity.Stock;
 import com.qullamaggie.tradingsystem.data.provider.MarketDataProvider;
@@ -287,6 +288,48 @@ public class MarketDataServiceTest {
         DailyPrice p = new DailyPrice();
         p.setDate(date);
         p.setClose(BigDecimal.TEN);
+        return p;
+    }
+
+    @Test
+    public void reseedShouldNotAdjustSplitTwice() {
+        // Splitten är redan justerad. Hoppet 130 -> 300 är en påhittad
+        // kursrörelse som får looksLikeSplit att reagera
+        assertFirstCloseAfterReseed("124.8075", List.of(
+                fullPrice(LocalDate.of(2020, 8, 28), "124.8075"),
+                fullPrice(LocalDate.of(2020, 8, 31), "129.04"),
+                fullPrice(LocalDate.of(2021, 1, 4), "130"),
+                fullPrice(LocalDate.of(2021, 1, 5), "300")));
+    }
+
+    @Test
+    public void reseedShouldAdjustRawSplit() {
+        assertFirstCloseAfterReseed("124.8075", List.of(
+                fullPrice(LocalDate.of(2020, 8, 28), "499.23"),
+                fullPrice(LocalDate.of(2020, 8, 31), "129.04")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertFirstCloseAfterReseed(String expected, List<DailyPrice> fetched) {
+        when(marketDataProvider.fetchDailyPrices(eq("AAPL"), anyInt())).thenReturn(fetched);
+        when(marketDataProvider.fetchSplits("AAPL")).thenReturn(List.of(
+                new StockSplit(LocalDate.of(2020, 8, 31), new BigDecimal("0.25"))));
+
+        marketDataService.reseedHistory(stock);
+
+        ArgumentCaptor<List<DailyPrice>> saved = ArgumentCaptor.forClass(List.class);
+        verify(priceHistoryWriter).replaceHistory(eq(stock), saved.capture());
+        assertEquals(0, new BigDecimal(expected).compareTo(saved.getValue().getFirst().getClose()));
+    }
+
+    private DailyPrice fullPrice(LocalDate date, String close) {
+        DailyPrice p = new DailyPrice();
+        p.setDate(date);
+        p.setOpen(new BigDecimal(close));
+        p.setHigh(new BigDecimal(close));
+        p.setLow(new BigDecimal(close));
+        p.setClose(new BigDecimal(close));
+        p.setVolume(1_000_000L);
         return p;
     }
 }
