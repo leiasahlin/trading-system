@@ -79,14 +79,39 @@ public class TradeSimulator {
         BigDecimal entryPrice = entryDay.getOpen().max(level);
 
         // ADR rule: the stop may not be further away than the stock's ADR
-        BigDecimal riskPercent = entryPrice.subtract(stop)
-                .divide(entryPrice, 6, RoundingMode.HALF_UP)
-                .multiply(BigDecimal.valueOf(100));
-        if (riskPercent.compareTo(signal.getAdr20()) > 0) {
+        if (riskPercent(entryPrice, stop).compareTo(signal.getAdr20()) > 0) {
             return Optional.empty();
         }
 
         return Optional.of(new TradeEntry(entryIndex, entryPrice, stop));
+    }
+
+    /** Distance from entry down to the stop, in percent of the entry price. */
+    private BigDecimal riskPercent(BigDecimal entryPrice, BigDecimal stop) {
+        return entryPrice.subtract(stop)
+                .divide(entryPrice, 6, RoundingMode.HALF_UP)
+                .multiply(BigDecimal.valueOf(100));
+    }
+
+    /** Why findEntry returned empty for this signal. Only call it when it did. */
+    public EntryOutcome rejectionReason(List<DailyPrice> prices, int signalIndex) {
+        if (signalIndex + 1 >= prices.size()) {
+            return EntryOutcome.NO_NEXT_DAY;
+        }
+        Indicator signal = indicatorService.calculateIndicators(prices.subList(0, signalIndex + 1));
+        BigDecimal level = signal.getConsolidationHigh();
+        BigDecimal stop = prices.get(signalIndex).getLow();
+
+        if (level == null) {
+            return EntryOutcome.NOT_REACHED;
+        }
+        if (riskPercent(level, stop).compareTo(signal.getAdr20()) > 0) {
+            return EntryOutcome.STOP_TOO_WIDE;
+        }
+        if (prices.get(signalIndex + 1).getHigh().compareTo(level) < 0) {
+            return EntryOutcome.NOT_REACHED;
+        }
+        return EntryOutcome.GAP_TOO_WIDE;
     }
 
     /**

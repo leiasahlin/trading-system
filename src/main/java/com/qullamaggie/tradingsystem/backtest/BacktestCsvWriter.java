@@ -28,7 +28,7 @@ public class BacktestCsvWriter {
 
         // Header
         List<String> header = new ArrayList<>(List.of("year", "judged_days", "outside_universe",
-                "no_flag", "evaluated", "signals", "signals_risk_on"));
+                "no_flag", "evaluated", "signals", "signals_risk_on", "not_leader"));
         for (BreakoutCriterion c : BreakoutCriterion.values()) {
             header.add("failed_" + c.name());
             header.add("near_miss_" + c.name());

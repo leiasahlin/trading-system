@@ -63,7 +63,7 @@ public class BacktestCsvWriterTest {
         String[] row2020 = lines.get(1).split(";", -1);
 
         // 7 fixed columns + 2 per criterion
-        assertEquals(7 + 2 * BreakoutCriterion.values().length, header.length);
+        assertEquals(8 + 2 * BreakoutCriterion.values().length, header.length);
         assertEquals(header.length, row2020.length);
 
         // Look values up by column name, so the test doesn't depend on column order
