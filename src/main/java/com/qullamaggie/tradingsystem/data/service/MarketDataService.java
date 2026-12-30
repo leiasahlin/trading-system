@@ -6,6 +6,7 @@ import com.qullamaggie.tradingsystem.data.dto.RefreshSummary;
 import com.qullamaggie.tradingsystem.data.dto.StockSplit;
 import com.qullamaggie.tradingsystem.data.entity.DailyPrice;
 import com.qullamaggie.tradingsystem.data.entity.Stock;
+import com.qullamaggie.tradingsystem.data.entity.StockType;
 import com.qullamaggie.tradingsystem.data.provider.MarketDataProvider;
 import com.qullamaggie.tradingsystem.data.repository.DailyPriceRepository;
 import com.qullamaggie.tradingsystem.data.repository.StockRepository;
@@ -28,11 +29,13 @@ public class MarketDataService {
     private final DailyPriceRepository dailyPriceRepository;
     private static final Logger log = LoggerFactory.getLogger(MarketDataService.class);
     private final SplitAdjuster splitAdjuster;
-    private static final int MAX_REFRESH_FAILURES = 3;
-    private static final double RESCALE_TOLERANCE = 0.02;
     private final MarketDataConfig config;
     private final PriceHistoryWriter priceHistoryWriter;
     private final MarketClock marketClock;
+
+    private static final int MAX_REFRESH_FAILURES = 3;
+    private static final double RESCALE_TOLERANCE = 0.02;
+    private static final int MAX_DAYS_WITHOUT_PRICE = 10;
 
 
     public MarketDataService(MarketDataProvider marketDataProvider,
@@ -58,10 +61,14 @@ public class MarketDataService {
         int processed = 0;
         for (Stock stock : stocks) {
             try {
-                sum += refreshPrices(stock);
-                if (stock.getRefreshFailures() > 0) {
-                    stock.setRefreshFailures(0);
+                int added = refreshPrices(stock);
+                sum += added;
+                if (added == 0 && hasGoneStale(stock)) {
+                    stock.setActive(false);
+                    stock.setEligible(false);
                     stockRepository.save(stock);
+                    log.warn("{} markerad som inaktiv: inga nya priser på över {} dagar",
+                            stock.getSymbol(), MAX_DAYS_WITHOUT_PRICE);
                 }
             } catch (HttpClientErrorException e) {
                 if (isUnknownSymbol(e)) {
@@ -77,6 +84,17 @@ public class MarketDataService {
             }
         }
         return new RefreshSummary(stocks.size(), sum);
+    }
+
+    /** True if the newest stored bar is too old for the stock to still be trading. */
+    private boolean hasGoneStale(Stock stock) {
+        if (stock.getType() == StockType.INDEX) {
+            return false;   // SPY styr marknadsläget och får aldrig stängas av
+        }
+        LocalDate limit = LocalDate.now().minusDays(MAX_DAYS_WITHOUT_PRICE);
+        return dailyPriceRepository.findTop1ByStockOrderByDateDesc(stock)
+                .map(latest -> latest.getDate().isBefore(limit))
+                .orElse(false);
     }
 
     /**

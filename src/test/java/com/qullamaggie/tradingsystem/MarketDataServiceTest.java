@@ -32,7 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -400,5 +400,28 @@ public class MarketDataServiceTest {
         p.setClose(new BigDecimal(close));
         p.setVolume(1_000_000L);
         return p;
+    }
+
+    @Test
+    public void refreshAllShouldDeactivateStockWithoutNewPrices() {
+        refreshAllWithLatestPriceFrom(LocalDate.now().minusDays(30));
+        assertFalse(stock.isActive());
+    }
+
+    @Test
+    public void refreshAllShouldKeepStockActiveOverALongWeekend() {
+        refreshAllWithLatestPriceFrom(LocalDate.now().minusDays(4));
+        assertTrue(stock.isActive());
+    }
+
+    private void refreshAllWithLatestPriceFrom(LocalDate date) {
+        DailyPrice latest = fullPrice(date, "10");
+        when(stockRepository.findByActiveTrue()).thenReturn(List.of(stock));
+        when(dailyPriceRepository.findTop1ByStockOrderByDateDesc(stock))
+                .thenReturn(Optional.of(latest));
+        when(marketDataProvider.fetchDailyPrices(eq("AAPL"), anyInt()))
+                .thenReturn(List.of(latest));
+
+        marketDataService.refreshAllStocks();
     }
 }
