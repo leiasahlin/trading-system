@@ -58,6 +58,13 @@ public class TradeSimulatorEntryTest {
     }
 
     @Test
+    void rejectionReason_breakoutMissedBecauseOfTheStop() {
+        givenSignal(100, 3);                      // 4 % risk mot ADR 3 %
+        prices.add(bar(1, 99, 103, 98.5, 102));   // men kursen bröt upp
+        assertEquals(EntryOutcome.MISSED_BREAKOUT, simulator.rejectionReason(prices, 0));
+    }
+
+    @Test
     void shouldNotEnterWhenPriceNeverReachesTheLevel() {
         givenSignal(100, 6);
         prices.add(bar(1, 98.6, 99.9, 98, 99));   // high 99.9 < 100

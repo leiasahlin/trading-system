@@ -105,13 +105,12 @@ public class TradeSimulator {
         if (level == null) {
             return EntryOutcome.NOT_REACHED;
         }
+        boolean reached = prices.get(signalIndex + 1).getHigh().compareTo(level) >= 0;
+
         if (riskPercent(level, stop).compareTo(signal.getAdr20()) > 0) {
-            return EntryOutcome.STOP_TOO_WIDE;
+            return reached ? EntryOutcome.MISSED_BREAKOUT : EntryOutcome.STOP_TOO_WIDE;
         }
-        if (prices.get(signalIndex + 1).getHigh().compareTo(level) < 0) {
-            return EntryOutcome.NOT_REACHED;
-        }
-        return EntryOutcome.GAP_TOO_WIDE;
+        return reached ? EntryOutcome.GAP_TOO_WIDE : EntryOutcome.NOT_REACHED;
     }
 
     /**

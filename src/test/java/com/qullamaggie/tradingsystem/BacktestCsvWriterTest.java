@@ -85,9 +85,9 @@ public class BacktestCsvWriterTest {
         Path file = writer.writeOutcomes(own, tempDir.resolve("outcomes.csv"));
 
         assertEquals(List.of(
-                "regime;year;signals;FILLED;STOP_TOO_WIDE;NOT_REACHED;GAP_TOO_WIDE;NO_NEXT_DAY;TRADE_OPEN",
-                "RISK_ON;2020;2;1;1;0;0;0;0",
-                "RISK_ON;ALL;2;1;1;0;0;0;0"), Files.readAllLines(file));
+                "regime;year;signals;FILLED;STOP_TOO_WIDE;MISSED_BREAKOUT;NOT_REACHED;GAP_TOO_WIDE;NO_NEXT_DAY;TRADE_OPEN",
+                "RISK_ON;2020;2;1;1;0;0;0;0;0",
+                "RISK_ON;ALL;2;1;1;0;0;0;0;0"), Files.readAllLines(file));
     }
 
     @Test
