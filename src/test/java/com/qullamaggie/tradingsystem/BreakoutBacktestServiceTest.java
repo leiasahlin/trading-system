@@ -194,6 +194,16 @@ public class BreakoutBacktestServiceTest {
         verify(tradeSimulator, never()).runTrade(any(), any(), any(), eq(2), any());
     }
 
+    @Test
+    void shouldSkipDuplicateTickers() {
+        givenIndexWithRegimes();
+        when(stockRepository.findAll()).thenReturn(List.of(stock("WETF", StockType.DUPLICATE)));
+
+        service.run(FROM);
+
+        verifyNoInteractions(stockHistoryEvaluator);
+    }
+
     private List<DailyPrice> givenAaplPrices(int count) {
         givenIndexWithRegimes();
         when(stockRepository.findAll()).thenReturn(List.of(aapl));

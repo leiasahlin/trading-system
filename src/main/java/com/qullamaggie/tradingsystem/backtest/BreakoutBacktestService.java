@@ -60,7 +60,7 @@ public class BreakoutBacktestService {
         int processed = 0;
 
         for (Stock stock : stocks) {
-            if (stock.getType() == StockType.INDEX) {
+            if (stock.getType() != StockType.TRADEABLE) {
                 continue;
             }
             try {
