@@ -1,14 +1,6 @@
 package com.qullamaggie.tradingsystem;
 
-import com.qullamaggie.tradingsystem.backtest.BreakoutBacktestService;
-import com.qullamaggie.tradingsystem.backtest.BreakoutDay;
-import com.qullamaggie.tradingsystem.backtest.BreakoutStats;
-import com.qullamaggie.tradingsystem.backtest.DayStatus;
-import com.qullamaggie.tradingsystem.backtest.RegimeHistory;
-import com.qullamaggie.tradingsystem.backtest.ExitReason;
-import com.qullamaggie.tradingsystem.backtest.SimulatedTrade;
-import com.qullamaggie.tradingsystem.backtest.StockHistoryEvaluator;
-import com.qullamaggie.tradingsystem.backtest.TradeSimulator;
+import com.qullamaggie.tradingsystem.backtest.*;
 import com.qullamaggie.tradingsystem.backtest.TradeSimulator.TradeEntry;
 import com.qullamaggie.tradingsystem.data.entity.DailyPrice;
 import com.qullamaggie.tradingsystem.data.entity.RegimeStatus;
@@ -27,12 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +39,7 @@ public class BreakoutBacktestServiceTest {
     @Mock private RegimeHistory regimeHistory;
     @Mock private StockHistoryEvaluator stockHistoryEvaluator;
     @Mock private TradeSimulator tradeSimulator;
+    @Mock private LeaderHistory leaderHistory;
 
     private BreakoutBacktestService service;
     private Stock spy;
@@ -62,11 +50,31 @@ public class BreakoutBacktestServiceTest {
     void setUp() {
         MarketRegimeConfig config = new MarketRegimeConfig(List.of("SPY"), RegimeMode.ANY, 10, 20);
         service = new BreakoutBacktestService(stockRepository, dailyPriceRepository,
-                regimeHistory, stockHistoryEvaluator, config, tradeSimulator);
+                regimeHistory, stockHistoryEvaluator, config, tradeSimulator, leaderHistory);
 
         spy = stock("SPY", StockType.INDEX);
         aapl = stock("AAPL", StockType.TRADEABLE);
         tsla = stock("TSLA", StockType.TRADEABLE);
+
+        // AAPL och TSLA är ledare alla dagar, om inte testet säger något annat
+        Map<LocalDate, Set<String>> leaders = new HashMap<>();
+        for (int i = 0; i < 400; i++) {
+            leaders.put(FROM.plusDays(i), Set.of("AAPL", "TSLA"));
+        }
+        lenient().when(leaderHistory.build(anyMap(), any())).thenReturn(leaders);
+    }
+
+    @Test
+    void signalFromNonLeaderShouldNotBecomeATrade() {
+        List<DailyPrice> prices = givenAaplPrices(10);
+        givenDays(day(prices, 4, RegimeStatus.RISK_ON, DayStatus.EVALUATED));
+        when(leaderHistory.build(anyMap(), any())).thenReturn(Map.of());
+
+        BreakoutStats stats = service.run(FROM);
+
+        assertTrue(stats.trades().isEmpty());
+        assertEquals(1, stats.byYear().get(2020).notLeader());
+        verifyNoInteractions(tradeSimulator);
     }
 
     @Test

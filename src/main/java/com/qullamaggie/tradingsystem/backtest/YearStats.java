@@ -17,6 +17,7 @@ public class YearStats {
     private int evaluated;
     private int signals;
     private int signalsRiskOn;
+    private int notLeader;
 
     // How often each criterion failed, and how often it was the only one that failed
     private final Map<BreakoutCriterion, Integer> failedCount = new EnumMap<>(BreakoutCriterion.class);
@@ -29,6 +30,7 @@ public class YearStats {
             case OUTSIDE_UNIVERSE -> outsideUniverse++;
             case NO_FLAG -> noFlag++;
             case EVALUATED -> evaluated++;
+            case NOT_LEADER -> notLeader++;
         }
 
         if (day.isSignal()) {
@@ -38,8 +40,10 @@ public class YearStats {
             }
         }
 
-        for (BreakoutCriterion criterion : day.failed()) {
-            failedCount.merge(criterion, 1, Integer::sum);
+        if (day.status() == DayStatus.EVALUATED) {
+            for (BreakoutCriterion criterion : day.failed()) {
+                failedCount.merge(criterion, 1, Integer::sum);
+            }
         }
 
         if (day.isNearMiss()) {
@@ -54,6 +58,7 @@ public class YearStats {
     public int evaluated() { return evaluated; }
     public int signals() { return signals; }
     public int signalsRiskOn() { return signalsRiskOn; }
+    public int notLeader() { return notLeader; }
 
     public int failed(BreakoutCriterion criterion) {
         return failedCount.getOrDefault(criterion, 0);

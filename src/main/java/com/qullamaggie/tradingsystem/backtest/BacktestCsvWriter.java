@@ -46,6 +46,7 @@ public class BacktestCsvWriter {
             row.add(String.valueOf(y.evaluated()));
             row.add(String.valueOf(y.signals()));
             row.add(String.valueOf(y.signalsRiskOn()));
+            row.add(String.valueOf(y.notLeader()));
             for (BreakoutCriterion c : BreakoutCriterion.values()) {
                 row.add(String.valueOf(y.failed(c)));
                 row.add(String.valueOf(y.nearMiss(c)));

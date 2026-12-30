@@ -26,4 +26,12 @@ public record BreakoutDay(
     public boolean isNearMiss() {
         return status == DayStatus.EVALUATED && failed.size() == 1;
     }
+
+    /** Same day, marked as not a relative strength leader. Keeps the failed criteria. */
+    public BreakoutDay asNotLeader() {
+        if (status != DayStatus.EVALUATED) {
+            return this;   // föll redan på universum eller flagga
+        }
+        return new BreakoutDay(symbol, date, regime, DayStatus.NOT_LEADER, failed);
+    }
 }

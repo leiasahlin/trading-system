@@ -30,18 +30,20 @@ public class BreakoutBacktestService {
     private final StockHistoryEvaluator stockHistoryEvaluator;
     private final MarketRegimeConfig regimeConfig;
     private final TradeSimulator tradeSimulator;
+    private final LeaderHistory leaderHistory;
 
     public BreakoutBacktestService(StockRepository stockRepository,
                                    DailyPriceRepository dailyPriceRepository,
                                    RegimeHistory regimeHistory,
                                    StockHistoryEvaluator stockHistoryEvaluator,
-                                   MarketRegimeConfig regimeConfig, TradeSimulator tradeSimulator) {
+                                   MarketRegimeConfig regimeConfig, TradeSimulator tradeSimulator, LeaderHistory leaderHistory) {
         this.stockRepository = stockRepository;
         this.dailyPriceRepository = dailyPriceRepository;
         this.regimeHistory = regimeHistory;
         this.stockHistoryEvaluator = stockHistoryEvaluator;
         this.regimeConfig = regimeConfig;
         this.tradeSimulator = tradeSimulator;
+        this.leaderHistory = leaderHistory;
     }
 
     public BreakoutStats run(LocalDate from) {
@@ -54,26 +56,35 @@ public class BreakoutBacktestService {
         List<DailyPrice> indexPrices = dailyPriceRepository.findByStockOrderByDateAsc(index);
         Map<LocalDate, RegimeStatus> regimes = regimeHistory.build(indexSymbol, indexPrices);
 
-        // 2. Judge every tradeable stock day by day
+        // 2. Load every price history, since the ranking compares stocks with each other
+        Map<String, List<DailyPrice>> history = new LinkedHashMap<>();
+        for (Stock stock : stockRepository.findAll()) {
+            if (stock.getType() == StockType.TRADEABLE) {
+                history.put(stock.getSymbol(), dailyPriceRepository.findByStockOrderByDateAsc(stock));
+            }
+        }
+        Map<LocalDate, Set<String>> leaders = leaderHistory.build(history, from);
+        log.info("Backtest: ledare beräknade för {} dagar", leaders.size());
+
+        // 3. Judge every stock day by day
         BreakoutStats stats = new BreakoutStats();
-        List<Stock> stocks = stockRepository.findAll();
         int processed = 0;
 
-        for (Stock stock : stocks) {
-            if (stock.getType() != StockType.TRADEABLE) {
-                continue;
-            }
+        for (Map.Entry<String, List<DailyPrice>> entry : history.entrySet()) {
+            String symbol = entry.getKey();
+            List<DailyPrice> prices = entry.getValue();
             try {
-                List<DailyPrice> prices = dailyPriceRepository.findByStockOrderByDateAsc(stock);
-                List<BreakoutDay> days = stockHistoryEvaluator.evaluate(stock.getSymbol(), prices,
-                        regimes, from);
+                List<BreakoutDay> days = stockHistoryEvaluator.evaluate(symbol, prices, regimes, from)
+                        .stream()
+                        .map(day -> applyLeaderRule(day, leaders))
+                        .toList();
                 stats.recordAll(days);
-                stats.recordTrades(simulateTrades(stock.getSymbol(), prices, days));
+                stats.recordTrades(simulateTrades(symbol, prices, days));
             } catch (Exception e) {
-                log.warn("Backtest misslyckades för {}: {}", stock.getSymbol(), e.getMessage());
+                log.warn("Backtest misslyckades för {}: {}", symbol, e.getMessage());
             }
             if (++processed % 50 == 0) {
-                log.info("Backtest: {}/{}", processed, stocks.size());
+                log.info("Backtest: {}/{}", processed, history.size());
             }
         }
 
@@ -82,6 +93,12 @@ public class BreakoutBacktestService {
                 stats.interestingDays().size(),
                 stats.trades().size());
         return stats;
+    }
+
+    /** The live system only scans relative strength leaders. */
+    private BreakoutDay applyLeaderRule(BreakoutDay day, Map<LocalDate, Set<String>> leaders) {
+        boolean isLeader = leaders.getOrDefault(day.date(), Set.of()).contains(day.symbol());
+        return isLeader ? day : day.asNotLeader();
     }
 
     /**
