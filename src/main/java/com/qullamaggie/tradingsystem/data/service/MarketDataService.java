@@ -29,6 +29,7 @@ public class MarketDataService {
     private static final Logger log = LoggerFactory.getLogger(MarketDataService.class);
     private final SplitAdjuster splitAdjuster;
     private static final int MAX_REFRESH_FAILURES = 3;
+    private static final double RESCALE_TOLERANCE = 0.02;
     private final MarketDataConfig config;
     private final PriceHistoryWriter priceHistoryWriter;
     private final MarketClock marketClock;
@@ -168,13 +169,22 @@ public class MarketDataService {
             }
         }
 
-        dailyPriceRepository.saveAll(newPrices);
-
-        // En split syns som ett hopp mot senast sparade kurs,
-        // och då är det den befintliga historiken som behöver justeras
-        if (!newPrices.isEmpty()) {
-            adjustStoredHistoryIfSplit(stock, latestRow.get(), newPrices);
+        if (newPrices.isEmpty()) {
+            return 0;
         }
+        newPrices.sort(Comparator.comparing(DailyPrice::getDate));
+
+
+        List<DailyPrice> recent = new ArrayList<>();
+        recent.add(latestRow.get());
+        recent.addAll(newPrices);
+
+        if (historyWasRescaled(latestRow.get(), prices) || splitAdjuster.looksLikeSplit(recent)) {
+            log.info("{}: möjlig split, hämtar om historiken", stock.getSymbol());
+            return reseedHistory(stock);
+        }
+
+        dailyPriceRepository.saveAll(newPrices);
         return newPrices.size();
     }
 
@@ -261,5 +271,20 @@ public class MarketDataService {
         log.info("{}: justerar lagrad historik för {} split(ar)", stock.getSymbol(), recent.size());
         splitAdjuster.adjust(stored, recent);
         dailyPriceRepository.saveAll(stored);
+    }
+
+    /**
+     * True if the provider now reports another close for the last stored day,
+     * i.e. the history has been rescaled after a split.
+     */
+    private boolean historyWasRescaled(DailyPrice lastStored, List<DailyPrice> fetched) {
+        for (DailyPrice price : fetched) {
+            if (price.getDate().equals(lastStored.getDate())) {
+                double factor = price.getClose().doubleValue()
+                        / lastStored.getClose().doubleValue();
+                return Math.abs(factor - 1) > RESCALE_TOLERANCE;
+            }
+        }
+        return false;
     }
 }

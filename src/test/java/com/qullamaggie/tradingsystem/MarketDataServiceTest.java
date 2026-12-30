@@ -59,6 +59,59 @@ public class MarketDataServiceTest {
     }
 
     @Test
+    public void refreshShouldReseedWhenHistoryWasRescaled() {
+        // 3:2-split: 90 hos oss, 60 hos leverantören för samma dag
+        stubRefresh("90", "60", "61");
+
+        assertEquals(2, marketDataService.refreshPrices(stock));
+
+        verify(priceHistoryWriter).replaceHistory(eq(stock), anyList());
+        verify(dailyPriceRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    public void refreshShouldReseedWhenNewPriceIsRawAfterSplit() {
+        stubRefresh("499.23", "499.23", "129.04");
+        when(marketDataProvider.fetchSplits("AAPL")).thenReturn(List.of(
+                new StockSplit(LocalDate.now().minusDays(2), new BigDecimal("0.25"))));
+
+        marketDataService.refreshPrices(stock);
+
+        verify(priceHistoryWriter).replaceHistory(eq(stock), argThat(list ->
+                list.getFirst().getClose().compareTo(new BigDecimal("124.8075")) == 0));
+    }
+
+    @Test
+    public void refreshShouldOnlySaveNewDaysWithoutSplit() {
+        stubRefresh("60", "60", "61");
+
+        assertEquals(1, marketDataService.refreshPrices(stock));
+
+        verify(dailyPriceRepository).saveAll(anyList());
+        verify(priceHistoryWriter, never()).replaceHistory(any(), anyList());
+    }
+
+    /** Sparad kurs, leverantörens kurs för samma dag och kursen dagen efter. */
+    private void stubRefresh(String stored, String sameDay, String nextDay) {
+        LocalDate lastDay = LocalDate.now().minusDays(3);
+        when(dailyPriceRepository.findTop1ByStockOrderByDateDesc(stock))
+                .thenReturn(Optional.of(fullPrice(lastDay, stored)));
+        when(marketDataProvider.fetchDailyPrices(eq("AAPL"), anyInt())).thenReturn(List.of(
+                fullPrice(lastDay.plusDays(1), nextDay),
+                fullPrice(lastDay, sameDay)));
+    }
+
+    @Test
+    public void refreshShouldReseedAfterReverseSplit() {
+        // Omvänd split 1:10: 5 hos oss, 50 hos leverantören för samma dag
+        stubRefresh("5", "50", "51");
+
+        assertEquals(2, marketDataService.refreshPrices(stock));
+
+        verify(priceHistoryWriter).replaceHistory(eq(stock), anyList());
+    }
+
+    @Test
     public void shouldFetchFromHistoryStartForNewStock() {
         when(dailyPriceRepository.findTop1ByStockOrderByDateDesc(stock))
                 .thenReturn(Optional.empty());
