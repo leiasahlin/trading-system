@@ -36,7 +36,9 @@ public class BreakoutBacktestService {
                                    DailyPriceRepository dailyPriceRepository,
                                    RegimeHistory regimeHistory,
                                    StockHistoryEvaluator stockHistoryEvaluator,
-                                   MarketRegimeConfig regimeConfig, TradeSimulator tradeSimulator, LeaderHistory leaderHistory) {
+                                   MarketRegimeConfig regimeConfig,
+                                   TradeSimulator tradeSimulator,
+                                   LeaderHistory leaderHistory) {
         this.stockRepository = stockRepository;
         this.dailyPriceRepository = dailyPriceRepository;
         this.regimeHistory = regimeHistory;
@@ -79,7 +81,7 @@ public class BreakoutBacktestService {
                         .map(day -> applyLeaderRule(day, leaders))
                         .toList();
                 stats.recordAll(days);
-                stats.recordTrades(simulateTrades(symbol, prices, days));
+                stats.recordTrades(simulateTrades(symbol, prices, days, stats));
             } catch (Exception e) {
                 log.warn("Backtest misslyckades för {}: {}", symbol, e.getMessage());
             }
@@ -102,12 +104,14 @@ public class BreakoutBacktestService {
     }
 
     /**
-     * Turns one stock's signal days into simulated trades. One trade at a time per
-     * regime: while a trade is open, new signals in the same regime are ignored,
-     * like in the live system. RISK_ON and RISK_OFF are kept apart so the
-     * informational RISK_OFF trades never block what the live system would buy.
+     * Turns one stock's signal days into simulated trades, and records what
+     * happened to every signal. One trade at a time per regime: while a trade is
+     * open, new signals in the same regime are ignored, like in the live system.
+     * RISK_ON and RISK_OFF are kept apart so the informational RISK_OFF trades
+     * never block what the live system would buy.
      */
-    List<SimulatedTrade> simulateTrades(String symbol, List<DailyPrice> prices, List<BreakoutDay> days) {
+    List<SimulatedTrade> simulateTrades(String symbol, List<DailyPrice> prices,
+                                        List<BreakoutDay> days, BreakoutStats stats) {
         // Position of each date in prices, so a signal date can be turned into an index
         Map<LocalDate, Integer> indexByDate = new HashMap<>();
         for (int i = 0; i < prices.size(); i++) {
@@ -125,15 +129,18 @@ public class BreakoutBacktestService {
             // A trade in this regime is still open on the signal day: ignore the signal
             LocalDate openUntil = busyUntil.get(day.regime());
             if (openUntil != null && day.date().isBefore(openUntil)) {
+                stats.recordOutcome(day, EntryOutcome.TRADE_OPEN);
                 continue;
             }
 
             int signalIndex = indexByDate.get(day.date());
             Optional<TradeSimulator.TradeEntry> entry = tradeSimulator.findEntry(prices, signalIndex);
             if (entry.isEmpty()) {
-                continue;   // not filled or rejected by the ADR rule
+                stats.recordOutcome(day, tradeSimulator.rejectionReason(prices, signalIndex));
+                continue;
             }
 
+            stats.recordOutcome(day, EntryOutcome.FILLED);
             SimulatedTrade trade = tradeSimulator.runTrade(symbol, day.regime(), prices,
                     signalIndex, entry.get());
             trades.add(trade);

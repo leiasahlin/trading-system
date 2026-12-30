@@ -132,6 +132,44 @@ public class BacktestCsvWriter {
         return file;
     }
 
+    /** Counts what happened to the signals, per regime and year. */
+    public Path writeOutcomes(BreakoutStats stats, Path file) throws IOException {
+        List<String> lines = new ArrayList<>();
+        List<String> header = new ArrayList<>(List.of("regime", "year", "signals"));
+        for (EntryOutcome outcome : EntryOutcome.values()) {
+            header.add(outcome.name());
+        }
+        lines.add(String.join(SEP, header));
+
+        // regime -> year -> outcomes, both levels sorted
+        Map<RegimeStatus, Map<Integer, List<SignalOutcome>>> grouped = stats.outcomes().stream()
+                .collect(Collectors.groupingBy(SignalOutcome::regime, TreeMap::new,
+                        Collectors.groupingBy(o -> o.date().getYear(), TreeMap::new,
+                                Collectors.toList())));
+
+        for (Map.Entry<RegimeStatus, Map<Integer, List<SignalOutcome>>> regime : grouped.entrySet()) {
+            List<SignalOutcome> allYears = new ArrayList<>();
+            for (Map.Entry<Integer, List<SignalOutcome>> year : regime.getValue().entrySet()) {
+                lines.add(outcomeRow(regime.getKey().name(), String.valueOf(year.getKey()), year.getValue()));
+                allYears.addAll(year.getValue());
+            }
+            lines.add(outcomeRow(regime.getKey().name(), "ALL", allYears));
+        }
+
+        Files.createDirectories(file.getParent());
+        Files.write(file, lines);
+        return file;
+    }
+
+    private String outcomeRow(String regime, String year, List<SignalOutcome> outcomes) {
+        List<String> row = new ArrayList<>(List.of(regime, year, String.valueOf(outcomes.size())));
+        for (EntryOutcome outcome : EntryOutcome.values()) {
+            long count = outcomes.stream().filter(o -> o.outcome() == outcome).count();
+            row.add(String.valueOf(count));
+        }
+        return String.join(SEP, row);
+    }
+
     private String summaryRow(String regime, String year, TradeSummary s) {
         return String.join(SEP, regime, year,
                 String.valueOf(s.trades()), String.valueOf(s.wins()),

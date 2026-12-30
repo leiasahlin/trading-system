@@ -29,7 +29,7 @@ public class BacktestController {
 
     /**
      * Runs the breakout backtest: counts signals and simulates the trades with the
-     * live sell rules. Writes four CSV files: summary, signals, trades and trade summary.
+     * live sell rules. Writes five CSV files: summary, signals, trades, trade summary and outcome.
      *
      * @param from first day to judge, e.g. 2020-01-02
      */
@@ -46,6 +46,7 @@ public class BacktestController {
         Path trades = csvWriter.writeTrades(stats, RESULTS_DIR.resolve("trades-" + stamp + ".csv"));
         Path tradeSummary = csvWriter.writeTradeSummary(stats,
                 RESULTS_DIR.resolve("trade-summary-" + stamp + ".csv"));
+        Path outcomes = csvWriter.writeOutcomes(stats, RESULTS_DIR.resolve("outcomes-" + stamp + ".csv"));
 
         return new BacktestRunResult(
                 stats.interestingDays().size(),
@@ -53,11 +54,13 @@ public class BacktestController {
                 summary.toAbsolutePath().toString(),
                 signals.toAbsolutePath().toString(),
                 trades.toAbsolutePath().toString(),
-                tradeSummary.toAbsolutePath().toString());
+                tradeSummary.toAbsolutePath().toString(),
+                outcomes.toAbsolutePath().toString());
     }
 
     /** What the endpoint answers with, shown in PowerShell. */
     public record BacktestRunResult(int signalsAndNearMisses, int trades,
                                     String summaryFile, String signalsFile,
-                                    String tradesFile, String tradeSummaryFile) {}
+                                    String tradesFile, String tradeSummaryFile,
+                                    String outComeFile) {}
 }

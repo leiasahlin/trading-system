@@ -1,9 +1,6 @@
 package com.qullamaggie.tradingsystem;
 
-import com.qullamaggie.tradingsystem.backtest.BacktestCsvWriter;
-import com.qullamaggie.tradingsystem.backtest.BreakoutDay;
-import com.qullamaggie.tradingsystem.backtest.BreakoutStats;
-import com.qullamaggie.tradingsystem.backtest.DayStatus;
+import com.qullamaggie.tradingsystem.backtest.*;
 import com.qullamaggie.tradingsystem.data.entity.RegimeStatus;
 import com.qullamaggie.tradingsystem.scanner.BreakoutCriterion;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +72,22 @@ public class BacktestCsvWriterTest {
         assertEquals("1", valueOf("failed_PULLBACK", header, row2020));
         assertEquals("1", valueOf("near_miss_PULLBACK", header, row2020));
         assertEquals("0", valueOf("failed_ADR", header, row2020));
+    }
+
+    @Test
+    void outcomesFileShouldCountEachOutcome() throws Exception {
+        BreakoutStats own = new BreakoutStats();
+        own.recordOutcome(new BreakoutDay("NVDA", LocalDate.of(2020, 5, 14), RegimeStatus.RISK_ON,
+                DayStatus.EVALUATED, Set.of()), EntryOutcome.FILLED);
+        own.recordOutcome(new BreakoutDay("TSLA", LocalDate.of(2020, 6, 2), RegimeStatus.RISK_ON,
+                DayStatus.EVALUATED, Set.of()), EntryOutcome.STOP_TOO_WIDE);
+
+        Path file = writer.writeOutcomes(own, tempDir.resolve("outcomes.csv"));
+
+        assertEquals(List.of(
+                "regime;year;signals;FILLED;STOP_TOO_WIDE;NOT_REACHED;GAP_TOO_WIDE;NO_NEXT_DAY;TRADE_OPEN",
+                "RISK_ON;2020;2;1;1;0;0;0;0",
+                "RISK_ON;ALL;2;1;1;0;0;0;0"), Files.readAllLines(file));
     }
 
     @Test

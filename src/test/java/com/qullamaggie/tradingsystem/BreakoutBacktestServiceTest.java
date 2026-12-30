@@ -155,6 +155,25 @@ public class BreakoutBacktestServiceTest {
     }
 
     @Test
+    void everySignalShouldGetAnOutcome() {
+        List<DailyPrice> prices = givenAaplPrices(10);
+        givenDays(
+                day(prices, 2, RegimeStatus.RISK_ON, DayStatus.EVALUATED),
+                day(prices, 3, RegimeStatus.RISK_ON, DayStatus.EVALUATED),
+                day(prices, 5, RegimeStatus.RISK_ON, DayStatus.EVALUATED));
+        when(tradeSimulator.findEntry(prices, 2)).thenReturn(Optional.empty());
+        when(tradeSimulator.rejectionReason(prices, 2)).thenReturn(EntryOutcome.STOP_TOO_WIDE);
+        when(tradeSimulator.findEntry(prices, 3)).thenReturn(Optional.of(entryAt(4)));
+        when(tradeSimulator.runTrade(eq("AAPL"), any(), eq(prices), eq(3), any()))
+                .thenReturn(trade(prices, 3, 8));
+
+        BreakoutStats stats = service.run(FROM);
+
+        assertEquals(List.of(EntryOutcome.STOP_TOO_WIDE, EntryOutcome.FILLED, EntryOutcome.TRADE_OPEN),
+                stats.outcomes().stream().map(SignalOutcome::outcome).toList());
+    }
+
+    @Test
     void signalWhileTradeIsOpenShouldBeIgnored_butSignalOnExitDayIsAllowed() {
         List<DailyPrice> prices = givenAaplPrices(20);
         givenDays(
