@@ -6,7 +6,11 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Detects and corrects unadjusted split history. The provider delivers raw
@@ -18,6 +22,11 @@ public class SplitAdjuster {
 
     /** A day-over-day change this large is a split rather than a real move. */
     private static final BigDecimal SUSPECT_CHANGE_FACTOR = BigDecimal.valueOf(2);
+    private static final int MAX_DATE_OFFSET_DAYS = 10;
+    /** Hur nära splitkvoten ett hopp på en annan dag måste ligga, ca 15 %. */
+    private static final double MAX_LOG_DISTANCE = 0.15;
+    /** En större uppgång än så på en dag är ett datafel eller ett annat bolag. */
+    private static final double MAX_REAL_JUMP = 10;
 
     /**
      * True if any two consecutive closes differ by more than the suspect factor
@@ -65,6 +74,52 @@ public class SplitAdjuster {
         double distanceToSplit = Math.abs(Math.log(factor / split.ratio().doubleValue()));
         double distanceToNoSplit = Math.abs(Math.log(factor));
         return distanceToSplit < distanceToNoSplit;
+    }
+
+    /**
+     * Finds the split in the prices if it has not been adjusted for, dated to the
+     * day the jump actually shows. Empty if the prices are already adjusted.
+     */
+    public Optional<StockSplit> findRawSplit(List<DailyPrice> prices, StockSplit split) {
+        if (needsAdjustment(prices, split)) {
+            return Optional.of(split);   // hoppet ligger på angivet datum
+        }
+
+        // Små splittar liknar vanliga kursrörelser, så de söks bara på rätt dag
+        double ratio = split.ratio().doubleValue();
+        if (Math.abs(Math.log(ratio)) < Math.log(2)) {
+            return Optional.empty();
+        }
+
+        for (int i = 1; i < prices.size(); i++) {
+            LocalDate day = prices.get(i).getDate();
+            if (Math.abs(ChronoUnit.DAYS.between(split.date(), day)) > MAX_DATE_OFFSET_DAYS) {
+                continue;
+            }
+            double factor = prices.get(i).getClose().doubleValue()
+                    / prices.get(i - 1).getClose().doubleValue();
+            if (Math.abs(Math.log(factor / ratio)) < MAX_LOG_DISTANCE) {
+                return Optional.of(new StockSplit(day, split.ratio()));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Drops everything before the last jump that is too large to be real. Run after
+     * adjust(), so splits are already accounted for: what remains is a reused ticker
+     * or history the provider never rescaled.
+     */
+    public List<DailyPrice> trimBeforeUnexplainedJump(List<DailyPrice> prices) {
+        int start = 0;   // första raden vi behåller
+        for (int i = 1; i < prices.size(); i++) {
+            double factor = prices.get(i).getClose().doubleValue()
+                    / prices.get(i - 1).getClose().doubleValue();
+            if (factor > MAX_REAL_JUMP) {
+                start = i;
+            }
+        }
+        return new ArrayList<>(prices.subList(start, prices.size()));
     }
 
     /**

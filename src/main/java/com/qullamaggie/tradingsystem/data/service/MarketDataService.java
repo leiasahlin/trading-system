@@ -144,7 +144,7 @@ public class MarketDataService {
 
         // New stock: fetch the whole history in one go
         if (latestRow.isEmpty()) {
-            List<DailyPrice> history = fetchFullHistory(stock);
+            List<DailyPrice> history = splitAdjuster.trimBeforeUnexplainedJump(fetchFullHistory(stock));
             dailyPriceRepository.saveAll(history);
             return history.size();
         }
@@ -227,9 +227,15 @@ public class MarketDataService {
             return 0;
         }
 
-        int deleted = priceHistoryWriter.replaceHistory(stock, history);
-        log.info("{}: ersatte {} rader med {}", stock.getSymbol(), deleted, history.size());
-        return history.size();
+        List<DailyPrice> usable = splitAdjuster.trimBeforeUnexplainedJump(history);
+        if (usable.size() < history.size()) {
+            log.warn("{}: klippte bort {} dagar före ett oförklarat hopp",
+                    stock.getSymbol(), history.size() - usable.size());
+        }
+
+        int deleted = priceHistoryWriter.replaceHistory(stock, usable);
+        log.info("{}: ersatte {} rader med {}", stock.getSymbol(), deleted, usable.size());
+        return usable.size();
     }
 
     private void adjustForSplits(Stock stock, List<DailyPrice> prices) {
@@ -239,38 +245,14 @@ public class MarketDataService {
         // Twelve Data har oftast redan justerat, så bara splittar
         // som fortfarande syns som ett hopp tas med
         List<StockSplit> splits = marketDataProvider.fetchSplits(stock.getSymbol()).stream()
-                .filter(split -> splitAdjuster.needsAdjustment(prices, split))
+                .map(split -> splitAdjuster.findRawSplit(prices, split))
+                .flatMap(Optional::stream)
                 .toList();
 
         if (!splits.isEmpty()) {
             log.info("{}: justerar historik för {} split(ar)", stock.getSymbol(), splits.size());
             splitAdjuster.adjust(prices, splits);
         }
-    }
-
-    /**
-     * A split between runs shows up as a jump from the last stored close to the
-     * first new one. The stored history then sits on the old scale and is rewritten.
-     */
-    private void adjustStoredHistoryIfSplit(Stock stock, DailyPrice lastStored, List<DailyPrice> newPrices) {
-        newPrices.sort(Comparator.comparing(DailyPrice::getDate));
-        List<DailyPrice> bridge = List.of(lastStored, newPrices.getFirst());
-        if (!splitAdjuster.looksLikeSplit(bridge)) {
-            return;
-        }
-
-        List<StockSplit> splits = marketDataProvider.fetchSplits(stock.getSymbol());
-        List<StockSplit> recent = splits.stream()
-                .filter(s -> s.date().isAfter(lastStored.getDate()))
-                .toList();
-        if (recent.isEmpty()) {
-            return;
-        }
-
-        List<DailyPrice> stored = dailyPriceRepository.findByStockOrderByDateAsc(stock);
-        log.info("{}: justerar lagrad historik för {} split(ar)", stock.getSymbol(), recent.size());
-        splitAdjuster.adjust(stored, recent);
-        dailyPriceRepository.saveAll(stored);
     }
 
     /**

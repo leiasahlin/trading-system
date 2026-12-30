@@ -45,6 +45,30 @@ class SplitAdjusterTest {
     }
 
     @Test
+    void findRawSplit_usesTheDayTheJumpShows() {
+        // NXL 1:30: angivet datum 31 aug, men hoppet kom 24 aug
+        List<DailyPrice> prices = List.of(
+                price(LocalDate.of(2026, 8, 21), "0.332", 3_000_000),
+                price(LocalDate.of(2026, 8, 24), "9.45", 100_000),
+                price(LocalDate.of(2026, 8, 31), "9.50", 100_000));
+        StockSplit listed = new StockSplit(LocalDate.of(2026, 8, 31), BigDecimal.valueOf(30));
+
+        StockSplit found = adjuster.findRawSplit(prices, listed).orElseThrow();
+
+        assertEquals(LocalDate.of(2026, 8, 24), found.date());
+    }
+
+    @Test
+    void findRawSplit_emptyWhenAlreadyAdjusted() {
+        List<DailyPrice> prices = List.of(
+                price(LocalDate.of(2020, 8, 28), "124.8075", 187_630_000),
+                price(LocalDate.of(2020, 8, 31), "129.04", 225_702_700));
+
+        assertTrue(adjuster.findRawSplit(prices,
+                new StockSplit(LocalDate.of(2020, 8, 31), new BigDecimal("0.25"))).isEmpty());
+    }
+
+    @Test
     void looksLikeSplit_detectsForwardSplitDrop() {
         // 400 -> 100, en 4-for-1 split
         List<DailyPrice> prices = List.of(

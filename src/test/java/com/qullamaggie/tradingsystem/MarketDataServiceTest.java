@@ -70,6 +70,22 @@ public class MarketDataServiceTest {
     }
 
     @Test
+    public void reseedShouldDropHistoryBeforeUnexplainedJump() {
+        // LIFE: tickern bytte bolag i januari 2026
+        when(marketDataProvider.fetchDailyPrices(eq("AAPL"), anyInt())).thenReturn(List.of(
+                fullPrice(LocalDate.of(2026, 1, 27), "0.67"),
+                fullPrice(LocalDate.of(2026, 1, 28), "0.6742"),
+                fullPrice(LocalDate.of(2026, 1, 29), "16.85"),
+                fullPrice(LocalDate.of(2026, 1, 30), "17.00")));
+        when(dailyPriceRepository.countByStock(stock)).thenReturn(4L);
+
+        assertEquals(2, marketDataService.reseedHistory(stock));
+
+        verify(priceHistoryWriter).replaceHistory(eq(stock), argThat(list ->
+                list.getFirst().getDate().equals(LocalDate.of(2026, 1, 29))));
+    }
+
+    @Test
     public void refreshShouldReseedWhenNewPriceIsRawAfterSplit() {
         stubRefresh("499.23", "499.23", "129.04");
         when(marketDataProvider.fetchSplits("AAPL")).thenReturn(List.of(
